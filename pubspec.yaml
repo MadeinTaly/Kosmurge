@@ -1,0 +1,28 @@
+name: kosmurge
+description: Aquariums and terrariums on the phone, with Heliarch, Coralchemy and Shoalgaze
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  file_selector: ^1.1.0
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  shared_preferences: ^2.5.6
+  url_launcher: ^6.3.3
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+
+dev_dependencies:
+  integration_test:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon.png
