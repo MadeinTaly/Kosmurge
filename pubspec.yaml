@@ -1,7 +1,7 @@
 name: kosmurge
 description: Aquariums and terrariums on the phone, with Heliarch, Coralchemy and Shoalgaze
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: ^3.14.4

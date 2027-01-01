@@ -15,6 +15,8 @@ their interface here, so what changes there is in the app at once. The app itsel
 
 - **Worlds**: the first page shows your aquariums and terrariums. Touch one to see its devices with their values, touch a device to open its page.
   A device belongs to one world, to several or to all. The lamps of a Commander are assigned one by one. Worlds are kept on the phone.
+- **Your tank on the card**: the one built in Heliarch for the lamp, or the habitat of its profile, in 3D and dark when the lamps are off. The picture is taken once, on the phone,
+  with the 3D scene of the Heliarch site: that needs the internet. Without a Heliarch lamp there is a drawing.
 - **At a glance**: pH, temperature and the doses of the day. At the top only what cannot wait: a value out of its thresholds, a fault, an empty bottle,
   dosing stopped because the time is unknown, a device that does not answer twice in a row. There are no notifications: the devices send their own.
 - **Search at home** finds the devices on the Wi-Fi of the phone. An address can also be written, with a port or `https://` if needed.

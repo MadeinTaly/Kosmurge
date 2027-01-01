@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kosmurge/home.dart';
 import 'package:kosmurge/main.dart';
+import 'package:kosmurge/scene.dart';
 import 'package:kosmurge/words.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -117,7 +118,7 @@ void main() {
       'places': '[{"url":"http://192.168.1.20:8790/","name":"House","kind":"commander"},{"url":"http://192.168.1.60:8080/","name":"Eye","kind":"camera"}]',
       'worlds': '{"worlds":[{"name":"Amazon","land":false},{"name":"Asia","land":false}],"homes":{"http://192.168.1.20:8790/lamps/l1/":["Amazon"],"http://192.168.1.20:8790/lamps/l2/":["Asia"],"http://192.168.1.60:8080/":["*"]}}',
     });
-    expect(find.text('Eye'), findsNWidgets(2));
+    expect(find.textContaining('Eye'), findsNWidgets(2));
     expect(find.text(t('Not in a world yet')), findsNothing);
     await tester.tap(find.text('Amazon'));
     await tester.pumpAndSettle();
@@ -147,5 +148,21 @@ void main() {
     expect(find.text('Lagoon'), findsOneWidget);
     expect(find.byType(LampCard), findsOneWidget);
     expect((await SharedPreferences.getInstance()).getString('worlds'), '{"worlds":[{"name":"Lagoon","land":false}],"homes":{"http://192.168.1.50/":["Lagoon"]}}');
+  });
+
+  testWidgets('a world is dark when its lamps are off, and says so', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'places': '[{"url":"http://192.168.1.50/","name":"Marine","kind":"lamp"}]',
+      'worlds': '{"worlds":[{"name":"Reef","land":false},{"name":"Desert","land":true}],"homes":{"http://192.168.1.50/":["Reef"]}}',
+    });
+    await tester.pumpWidget(KosmurgeApp(home: Home(get: (u) async => {'mode': 'OFF'})));
+    await tester.pump();
+    await tester.pump();
+    final lit = {
+      for (final p in tester.widgetList<CustomPaint>(find.byType(CustomPaint)))
+        if (p.painter case final Scene s) s.name: s.lit,
+    };
+    expect(lit, {'Reef': false, 'Desert': true});
+    expect(find.textContaining(t('All off')), findsOneWidget);
   });
 }

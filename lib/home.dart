@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,8 @@ import 'coralchemy.dart';
 import 'lamp_page.dart';
 import 'lamps.dart';
 import 'main.dart';
+import 'scene.dart';
+import 'tank.dart';
 import 'words.dart';
 import 'worlds.dart';
 
@@ -41,6 +44,7 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<Place>? places;
   var worlds = const Worlds();
+  final tanks = Tanks();
   final readings = <Uri, Reading>{};
   final missed = <Uri>{};
   Timer? timer;
@@ -91,7 +95,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (!mounted) return;
     worlds = Worlds.parse(kept.getString('worlds'));
     _set(() => places = [for (final p in saved == null ? const [] : jsonDecode(saved) as List) Place.fromJson(p as Map<String, dynamic>)]);
+    unawaited(tanks.load(kept).then((_) => mounted ? _set(() {}) : null));
     await _look();
+  }
+
+  /// The tank of a lamp that answers, for the card of its world.
+  Future<void> _askTanks() async {
+    final before = tanks.of.toString();
+    for (final d in devices) {
+      if (d.kind != Kind.lamp || !const {Status.day, Status.hand, Status.off}.contains(d.status) || !tanks.asked.add(d.url)) continue;
+      try {
+        tanks.of[d.url] = await tankOf(d.url, widget.get);
+      } catch (_) {} // the drawing stays
+    }
+    if (!mounted || tanks.of.toString() == before) return;
+    _set(() {});
+    await tanks.save();
   }
 
   Future<void> _keep(List<Place> next) async {
@@ -134,6 +153,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         }),
     ]);
     asking = false;
+    if (mounted) unawaited(_askTanks());
   }
 
   Future<void> _open(String name, Uri url) async {
@@ -144,6 +164,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
     );
     away = false;
+    tanks.asked.clear(); // it may have been rebuilt there
     await _look();
   }
 
@@ -389,6 +410,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             if (worlds.loose(d.url)) d,
         ];
     return [
+      if (tanks.missing.isNotEmpty)
+        TankCamera(
+          key: const ValueKey('camera'),
+          missing: () => tanks.missing,
+          taken: (tank, picture) async {
+            await tanks.add(tank, picture);
+            if (mounted) _set(() {});
+            await tanks.save();
+          },
+        ),
       ..._urgent(),
       for (final w in worlds.list)
         _WorldCard(
@@ -397,6 +428,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             for (final d in all)
               if (worlds.has(w.name, d.url)) d,
           ],
+          picture:
+              tanks.pictures[tankFor(w.land, [
+                for (final d in all)
+                  if (worlds.has(w.name, d.url)) tanks.of[d.url],
+              ])],
           open: () => _enter(w.name),
         ),
       Padding(
@@ -489,9 +525,10 @@ class _Urgent extends StatelessWidget {
 
 /// Measures side by side.
 class _Values extends StatelessWidget {
-  const _Values(this.values);
+  const _Values(this.values, {this.color = muted});
 
   final List<Gauge> values;
+  final Color color;
 
   @override
   Widget build(BuildContext context) => values.isEmpty
@@ -506,7 +543,7 @@ class _Values extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(v.name, style: const TextStyle(color: muted)),
+                    Text(v.name, style: TextStyle(color: color)),
                     Text(v.value, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
                   ],
                 ),
@@ -515,61 +552,58 @@ class _Values extends StatelessWidget {
         );
 }
 
-/// A world at a glance: what the probes measure, then one line for each device.
+/// A world at a glance: its scene by day or by night, what the probes measure, the devices. A state is written only when there is something to know.
 class _WorldCard extends StatelessWidget {
-  const _WorldCard({required this.world, required this.devices, required this.open});
+  const _WorldCard({required this.world, required this.devices, required this.open, this.picture});
 
   final World world;
   final List<Lamp> devices;
   final VoidCallback open;
+  final ui.Image? picture;
+
+  /// Dark only when its lamps say so: without lamps, or when they do not answer, it is day.
+  bool get lit {
+    final lamps = devices.where((d) => d.kind == Kind.lamp && const {Status.day, Status.hand, Status.off}.contains(d.status));
+    return lamps.isEmpty || lamps.any((d) => d.status != Status.off && (d.values.isEmpty || d.values.any((v) => v.value != '0%')));
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 12),
     child: Material(
       color: card,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(28),
       clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [world.land ? const Color(0xff1f5a43) : const Color(0xff17588a), card]),
-        ),
-        child: InkWell(
-          onTap: open,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
+      child: InkWell(
+        onTap: open,
+        child: CustomPaint(
+          painter: Scene(name: world.name, land: world.land, lit: lit, picture: picture),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 196),
+            padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(world.name, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600)),
-                    ),
-                    Icon(_worldIcon(world.land), semanticLabel: t(world.land ? 'Terrarium' : 'Aquarium')),
-                  ],
-                ),
-                _Values([
-                  for (final d in devices)
-                    if (d.kind == Kind.probes) ...d.values,
-                ]),
-                const SizedBox(height: 12),
-                if (devices.isEmpty) Text(t('No devices here yet.'), style: const TextStyle(color: muted)),
-                for (final d in devices)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Row(
-                      children: [
-                        Icon(_icons[d.kind], size: 18, color: muted),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text(d.name, overflow: TextOverflow.ellipsis)),
-                        const SizedBox(width: 12),
-                        Flexible(
-                          child: Align(alignment: Alignment.centerRight, child: _glance(d)),
-                        ),
-                      ],
-                    ),
+                DefaultTextStyle.merge(
+                  style: const TextStyle(shadows: [Shadow(color: night, blurRadius: 10)]),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        world.name,
+                        semanticsLabel: '${world.name}, ${t(world.land ? 'Terrarium' : 'Aquarium')}',
+                        style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+                      ),
+                      _Values([
+                        for (final d in devices)
+                          if (d.kind == Kind.probes) ...d.values,
+                      ], color: ink),
+                      const SizedBox(height: 20),
+                    ],
                   ),
+                ),
+                if (devices.isEmpty) Text(t('No devices here yet.')) else Wrap(spacing: 6, runSpacing: 6, children: [for (final d in devices) _Tag(d)]),
               ],
             ),
           ),
@@ -577,17 +611,46 @@ class _WorldCard extends StatelessWidget {
       ),
     ),
   );
+}
 
-  /// The worst thing to know, or the state.
-  Widget _glance(Lamp d) {
-    final n = d.notices.where((n) => n.serious).firstOrNull ?? d.notices.firstOrNull;
-    return n == null
-        ? _StateLine(d.status)
-        : Text(
-            n.text,
-            textAlign: TextAlign.end,
-            style: TextStyle(color: n.serious ? bad : amber),
-          );
+class _Tag extends StatelessWidget {
+  const _Tag(this.device);
+
+  final Lamp device;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = device, n = d.notices.where((n) => n.serious).firstOrNull ?? d.notices.firstOrNull;
+    final state = n?.text ?? t(_states[d.status]!), calm = n == null && const {Status.fine, Status.online, Status.day, Status.checking}.contains(d.status);
+    final color = (n?.serious ?? _wrong.contains(d.status)) ? bad : (calm ? ink : amber);
+    return Semantics(
+      label: '${d.name}, $state',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(color: night.withValues(alpha: .62), borderRadius: BorderRadius.circular(16)),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Icon(_icons[d.kind], size: 16, color: color),
+                ),
+              ),
+              TextSpan(text: d.name),
+              if (!calm)
+                TextSpan(
+                  text: '  $state',
+                  style: TextStyle(color: color),
+                ),
+            ],
+          ),
+          style: const TextStyle(fontSize: 13.5),
+        ),
+      ),
+    );
   }
 }
 
